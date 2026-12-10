@@ -1,5 +1,5 @@
 """Async non-blocking rule compiler with 4-tier failover
-(Groq gpt-oss-120b -> gpt-oss-20b -> qwen3.8-27b -> Gemini 2.5 Flash / Vertex Express),
+(Groq gpt-oss-120b -> qwen3.8-27b -> gpt-oss-20b -> Gemini 2.5 Flash / Vertex Express),
 SHA-256 caching, parallel batching, deterministic Post-Compile Verifier, and 1-shot self-repair.
 """
 
@@ -18,9 +18,9 @@ from app.evaluator import CompiledRule, CompiledRuleset
 
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 GROQ_MODELS = [
-    "openai/gpt-oss-120b",
-    "openai/gpt-oss-20b",
-    "qwen/qwen3.8-27b",
+    ("openai/gpt-oss-120b", 4.5),
+    ("qwen/qwen3.8-27b", 3.5),
+    ("openai/gpt-oss-20b", 3.0),
 ]
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
 VERTEX_EXPRESS_URL = "https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:generateContent"
@@ -205,6 +205,9 @@ def validate_condition_ast(node: Any, depth: int = 0) -> None:
     if op not in VALID_OPS:
         raise ValueError(f"Invalid operator: {op}")
     val = node.get("value")
+    if op in ("gt", "gte", "lt", "lte"):
+        if not (isinstance(val, int) and not isinstance(val, bool)):
+            raise ValueError(f"Operator {op} requires integer value, got {val!r}")
     if op in ("in", "not_in") and not isinstance(val, list):
         raise ValueError(f"Operator {op} requires list value")
     if op == "contains_any":
@@ -238,6 +241,13 @@ def verify_compiled_rule(raw_rule: dict[str, Any], compiled: dict[str, Any]) -> 
 
     text = raw_rule["text"]
     text_lower = text.lower()
+
+    if "decline it" in text_lower and decision != "DECLINE":
+        raise ValueError(f"Text says 'decline it' but decision={decision}")
+    if "hold it" in text_lower and decision != "HOLD":
+        raise ValueError(f"Text says 'hold it' but decision={decision}")
+    if "approve it" in text_lower and decision != "APPROVE":
+        raise ValueError(f"Text says 'approve it' but decision={decision}")
 
     wants_freeze = "freeze the account" in text_lower
     if wants_freeze and decision == "DECLINE" and not freeze:
@@ -291,7 +301,7 @@ class RuleCompiler:
             t = re.sub(r"\s*```$", "", t)
         return t.strip()
 
-    async def _call_groq(self, messages: list[dict[str, str]], model: str, timeout: float = 3.5) -> str:
+    async def _call_groq(self, messages: list[dict[str, str]], model: str, timeout: float = 4.5) -> str:
         api_key = os.getenv("GROQ_API_KEY", "").strip()
         if not api_key:
             raise RuntimeError("GROQ_API_KEY not set")
@@ -351,13 +361,13 @@ class RuleCompiler:
                 {"role": "user", "content": user_msg + extra},
             ]
 
-            chain = [("groq", m) for m in GROQ_MODELS] + [("gemini", "gemini-2.5-flash")]
-            for pname, model in chain:
+            chain = [("groq", m, t) for m, t in GROQ_MODELS] + [("gemini", "gemini-2.5-flash", 3.5)]
+            for pname, model, tout in chain:
                 try:
                     raw_text = (
-                        await self._call_groq(messages, model=model)
+                        await self._call_groq(messages, model=model, timeout=tout)
                         if pname == "groq"
-                        else await self._call_gemini(user_msg + extra)
+                        else await self._call_gemini(user_msg + extra, timeout=tout)
                     )
                     parsed = json.loads(self._strip_fences(raw_text))
                     rules_list = parsed.get("rules")
