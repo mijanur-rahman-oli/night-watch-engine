@@ -410,6 +410,7 @@ class RuleCompiler:
             for chunk, res_map in zip(chunks, results):
                 for r in chunk:
                     self._cache[self._text_hash(r["text"])] = res_map[r["id"]]
+                    print("COMPILED:", r["id"], res_map[r["id"]], flush=True)
 
         compiled_rules: list[CompiledRule] = []
         for r in raw_rules:
