@@ -207,7 +207,7 @@ def evaluate_ruleset(
     # Reason codes in evaluation order, deduped, omitting NONE if any fraud reason exists
     reasons: list[str] = []
     for r in matched_objs:
-        if r.reason != "NONE" and r.reason not in reasons:
+        if r.decision == final_decision and r.reason != "NONE" and r.reason not in reasons:
             reasons.append(r.reason)
     if not reasons:
         reasons = ["NONE"]
