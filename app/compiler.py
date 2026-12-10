@@ -22,8 +22,7 @@ GROQ_MODELS = [
     ("qwen/qwen3.8-27b", 3.5),
     ("openai/gpt-oss-20b", 3.0),
 ]
-GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
-VERTEX_EXPRESS_URL = "https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:generateContent"
+GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent"
 
 VALID_OPS = frozenset({
     "eq", "neq", "gt", "gte", "lt", "lte", "in", "not_in", "contains_any", "is_missing",
@@ -324,10 +323,9 @@ class RuleCompiler:
         api_key = os.getenv("GEMINI_API_KEY", "").strip()
         if not api_key:
             raise RuntimeError("GEMINI_API_KEY not set")
-        base_url = VERTEX_EXPRESS_URL if api_key.startswith("AQ.") else GEMINI_URL
         resp = await self._get_client().post(
-            f"{base_url}?key={api_key}",
-            headers={"Content-Type": "application/json"},
+            GEMINI_URL,
+            headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
             json={
                 "system_instruction": {"parts": [{"text": SYSTEM_PROMPT}]},
                 "contents": [{"role": "user", "parts": [{"text": prompt_text}]}],
@@ -361,7 +359,7 @@ class RuleCompiler:
                 {"role": "user", "content": user_msg + extra},
             ]
 
-            chain = [("groq", m, t) for m, t in GROQ_MODELS] + [("gemini", "gemini-2.5-flash", 3.5)]
+            chain = [("groq", m, t) for m, t in GROQ_MODELS] + [("gemini", "gemini-3.5-flash-lite", 3.5)]
             for pname, model, tout in chain:
                 try:
                     raw_text = (
